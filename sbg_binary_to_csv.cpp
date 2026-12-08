@@ -21,7 +21,7 @@ struct CsvOutput {
 };
 
 const std::map<std::uint8_t, std::string> names = {
-    {3, "imu"}, {7, "quaternion"}, {8, "navigation"},
+    {2, "utc_time"}, {3, "imu"}, {7, "quaternion"}, {8, "navigation"},
     {13, "gps1_velocity"}, {14, "gps1_position"},
     {16, "gps2_velocity"}, {17, "gps2_position"},
     {15, "gps1_heading"}, {18, "gps2_heading"},
@@ -29,6 +29,11 @@ const std::map<std::uint8_t, std::string> names = {
 };
 
 const std::map<std::string, std::vector<std::string>> columns = {
+    {"utc_time", {"device_timestamp_us", "time_status", "clock_input_valid", "clock_state",
+                   "utc_is_accurate", "utc_status", "year", "month", "day", "hour",
+                   "minute", "second", "nanosecond", "gps_time_of_week_ms",
+                   "clock_bias_std_s", "clock_scale_factor_error_std_percent",
+                   "clock_residual_error_s"}},
     {"imu", {"device_timestamp_us", "imu_status", "ax", "ay", "az",
              "gx", "gy", "gz", "temperature_c",
              "accel1_x_mps2", "accel1_y_mps2", "accel1_z_mps2",
@@ -61,7 +66,7 @@ const std::map<std::string, std::vector<std::string>> columns = {
                         "position_status", "position_type", "position_type_name",
                         "latitude_deg", "longitude_deg", "altitude_msl_m", "undulation_m",
                         "latitude_accuracy_m", "longitude_accuracy_m", "altitude_accuracy_m",
-                        "svnum", "base_station_id", "differential_age_0_01s",
+                        "num_sv_used", "base_station_id", "differential_age_0_01s",
                         "num_sv_tracked", "status_ext", "gps_l1_used", "gps_l2_used", "gps_l5_used",
                         "glonass_l1_used", "glonass_l2_used", "glonass_l3_used", "galileo_e1_used",
                         "galileo_e5a_used", "galileo_e5b_used", "galileo_e5alt_used", "galileo_e6_used",
@@ -71,7 +76,7 @@ const std::map<std::string, std::vector<std::string>> columns = {
                         "position_status", "position_type", "position_type_name",
                         "latitude_deg", "longitude_deg", "altitude_msl_m", "undulation_m",
                         "latitude_accuracy_m", "longitude_accuracy_m", "altitude_accuracy_m",
-                        "svnum", "base_station_id", "differential_age_0_01s",
+                        "num_sv_used", "base_station_id", "differential_age_0_01s",
                         "num_sv_tracked", "status_ext", "gps_l1_used", "gps_l2_used", "gps_l5_used",
                         "glonass_l1_used", "glonass_l2_used", "glonass_l3_used", "galileo_e1_used",
                         "galileo_e5a_used", "galileo_e5b_used", "galileo_e5alt_used", "galileo_e6_used",
@@ -176,7 +181,27 @@ std::vector<double> decode(std::uint8_t id,
                            const std::vector<std::uint8_t>& b,
                            std::size_t p) {
     std::vector<double> v;
-    if (id == 3) {
+    if (id == 2) {
+        // UTC_TIMEペイロードの各フィールドを仕様で定められたオフセットから読み出す。
+        v.push_back(read_u32(b, p));
+        const std::uint16_t time_status = read_u16(b, p + 4);
+        v.push_back(time_status);
+        v.push_back(time_status & 1);
+        v.push_back((time_status >> 1) & 0x0F);
+        v.push_back((time_status >> 5) & 1);
+        v.push_back((time_status >> 6) & 0x0F);
+        v.push_back(read_u16(b, p + 6));
+        v.push_back(b[p + 8]);
+        v.push_back(b[p + 9]);
+        v.push_back(b[p + 10]);
+        v.push_back(b[p + 11]);
+        v.push_back(b[p + 12]);
+        v.push_back(read_u32(b, p + 13));
+        v.push_back(read_u32(b, p + 17));
+        v.push_back(read_f32(b, p + 21));
+        v.push_back(read_f32(b, p + 25));
+        v.push_back(read_f32(b, p + 29));
+    } else if (id == 3) {
         v.push_back(read_u32(b, p));
         v.push_back(read_u16(b, p + 4));
         for (std::size_t off = 6; off < 58; off += 4) v.push_back(read_f32(b, p + off));
@@ -304,6 +329,7 @@ int main(int argc, char* argv[]) {
         // ペイロード長はフレーム内の個数に応じて変化する。
         std::size_t expected_size = 0;
         switch (msg_id) {
+        case 2: expected_size = 33; break;
         case 3: expected_size = 58; break;
         case 7: expected_size = 44; break;
         case 8: expected_size = 72; break;
